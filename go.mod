@@ -6,7 +6,7 @@ require (
 	github.com/VictoriaMetrics/metrics v1.35.2
 	github.com/h2non/gock v1.2.0
 	github.com/kneu-messenger-pigeon/authorizer-client v0.1.8
-	github.com/kneu-messenger-pigeon/client-framework v0.1.53
+	github.com/kneu-messenger-pigeon/client-framework v0.1.54
 	github.com/kneu-messenger-pigeon/events v0.1.42
 	github.com/kneu-messenger-pigeon/score-api v0.1.12
 	github.com/kneu-messenger-pigeon/score-client v0.1.14

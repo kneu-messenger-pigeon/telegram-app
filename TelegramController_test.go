@@ -93,6 +93,7 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 
 	messageCompose := mocks.NewMessageComposerInterface(t)
 	messageCompose.On("SetPostFilter", mock.AnythingOfType("func(string) string")).Once().Return()
+	messageCompose.On("SetValueEscaper", mock.AnythingOfType("func(string) string")).Once().Return()
 
 	telegramController = &TelegramController{
 		out:                            &bytes.Buffer{},
