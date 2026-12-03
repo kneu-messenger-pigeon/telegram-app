@@ -37,6 +37,18 @@ func escapeMarkDown(markdownStr string) string {
 	return markdownStr
 }
 
+/** @see https://core.telegram.org/bots/api#markdownv2-style */
+var markDownValueEscaper = strings.NewReplacer(
+	`\`, `\\`, "_", `\_`, "*", `\*`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`, "~", `\~`, "`", "\\`",
+	">", `\>`, "#", `\#`, "+", `\+`, "-", `\-`, "=", `\=`, "|", `\|`, "{", `\{`, "}", `\}`, ".", `\.`, "!", `\!`,
+)
+
+// escapeMarkDownValue escapes all MarkdownV2 special chars: values (discipline names, etc.) are plain text
+// and must not be parsed as markup.
+func escapeMarkDownValue(value string) string {
+	return markDownValueEscaper.Replace(value)
+}
+
 func isBlockedByUserErr(err error) bool {
 	var botError *tele.Error
 	_ = errors.As(err, &botError)

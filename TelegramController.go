@@ -72,6 +72,7 @@ func NewTelegramController(serviceContainer *framework.ServiceContainer, bot *te
 
 func (controller *TelegramController) Init() {
 	controller.composer.SetPostFilter(escapeMarkDown)
+	controller.composer.SetValueEscaper(escapeMarkDownValue)
 	controller.authRedirectUrl = fmt.Sprintf("https://t.me/%s?start", controller.bot.Me.Username)
 
 	controller.markups.disciplineButton = &tele.InlineButton{
