@@ -48,6 +48,21 @@ func Test_EscapeMarkDownValue(t *testing.T) {
 
 	assert.Equal(t, expected, escapeMarkDownValue(input))
 	assert.Equal(t, "Наноекономіка", escapeMarkDownValue("Наноекономіка"))
+
+	t.Run("url", func(t *testing.T) {
+		// "_", "*", "~", "|" are not markup inside the (...) part of an inline link, so they stay as is
+		assert.Equal(
+			t,
+			`https://a\.test/p\-q?x_y\=1&s\=a\)b*c~d|e\\f`,
+			escapeMarkDownValue(`https://a.test/p-q?x_y=1&s=a)b*c~d|e\f`),
+		)
+		assert.Equal(t, `http://a\.test/?x_y\=1`, escapeMarkDownValue("http://a.test/?x_y=1"))
+	})
+
+	t.Run("text_starting_with_url", func(t *testing.T) {
+		// not a single URL: plain text escaping
+		assert.Equal(t, `https://a\.test \_x\_`, escapeMarkDownValue("https://a.test _x_"))
+	})
 }
 
 func Test_ComposeWithMarkDownEscaping(t *testing.T) {
@@ -91,8 +106,24 @@ func Test_ComposeWithMarkDownEscaping(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Contains(
 			t, message,
-			`[пройти авторизацію на сайті КНЕУ](https://auth\.kneu\.test/oauth?redirect\_uri\=x&state\=a\)b)\.`,
+			`[пройти авторизацію на сайті КНЕУ](https://auth\.kneu\.test/oauth?redirect_uri\=x&state\=a\)b)\.`,
 		)
 		assert.Contains(t, message, `до 16:25\.`)
+	})
+
+	t.Run("welcome_anonymous_link_format_expected_by_integration_testing", func(t *testing.T) {
+		// integration-testing (TelegramHelpers.go, initTelegramHelpers) expects the auth url in this format
+		err, message := composer.ComposeWelcomeAnonymousMessage(models.WelcomeAnonymousMessageData{
+			AuthUrl: "http://integration-testing:8091/oauth?response_type=code&client_id=1212" +
+				"&redirect_uri=https%3A%2F%2Fintegration-testing-pigeon.kneu.edu.ua%2Fauthorizer%2Fcomplete&state=abc.def.ghi",
+			ExpireAt: time.Date(2024, 5, 15, 16, 25, 0, 0, time.Local),
+		})
+
+		assert.NoError(t, err)
+		assert.Contains(
+			t, message,
+			`(http://integration\-testing:8091/oauth?response_type\=code&client_id\=1212`+
+				`&redirect_uri\=https%3A%2F%2Fintegration\-testing\-pigeon\.kneu\.edu\.ua%2Fauthorizer%2Fcomplete&state\=abc\.def\.ghi)`,
+		)
 	})
 }
