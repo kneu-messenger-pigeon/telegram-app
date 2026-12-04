@@ -33,6 +33,8 @@ func runApp(out io.Writer) error {
 		},
 		ParseMode: tele.ModeMarkdownV2,
 		OnError:   TelegramOnError,
+		// logs failed and slow Telegram API calls, including getUpdates errors swallowed by the long poller
+		Client: newTelegramHttpClient(out, config.telegramToken),
 	}
 
 	if err == nil {

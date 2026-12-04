@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kneu-messenger-pigeon/authorizer-client"
 	framework "github.com/kneu-messenger-pigeon/client-framework"
@@ -47,6 +48,9 @@ type TelegramController struct {
 	rateLimiter     *rate.Limiter
 	authRedirectUrl string
 
+	logMutex    sync.Mutex
+	logThrottle *logThrottle
+
 	markups struct {
 		disciplineButton           *tele.InlineButton
 		listButton                 *tele.InlineButton
@@ -75,6 +79,7 @@ func (controller *TelegramController) Init() {
 	controller.composer.SetPostFilter(escapeMarkDown)
 	controller.composer.SetValueEscaper(escapeMarkDownValue)
 	controller.authRedirectUrl = fmt.Sprintf("https://t.me/%s?start", controller.bot.Me.Username)
+	controller.logThrottle = newLogThrottle(diagnosticLogInterval)
 
 	controller.markups.disciplineButton = &tele.InlineButton{
 		Unique: "discipline",
@@ -115,6 +120,9 @@ func (controller *TelegramController) Init() {
 func (controller *TelegramController) Execute(ctx context.Context, wg *sync.WaitGroup) {
 	controller.Init()
 
+	// log every received update in debug mode and callbacks without handler (they are silently ignored by telebot)
+	controller.bot.Poller = tele.NewMiddlewarePoller(controller.bot.Poller, controller.inspectIncomingUpdate)
+
 	go controller.bot.Start()
 	_, _ = fmt.Fprint(controller.out, TelegramControllerStartedMessage)
 	<-ctx.Done()
@@ -123,6 +131,7 @@ func (controller *TelegramController) Execute(ctx context.Context, wg *sync.Wait
 }
 
 func (controller *TelegramController) setupRoutes() {
+	controller.bot.Use(controller.traceMiddleware())
 	controller.bot.Use(onlyPrivateChatMiddleware())
 	controller.bot.Use(authMiddleware(controller.userRepository))
 	controller.bot.Use(onlyAuthorizedMiddleware(controller.WelcomeAnonymousAction))
@@ -136,14 +145,23 @@ func (controller *TelegramController) setupRoutes() {
 }
 
 func (controller *TelegramController) ResetAction(c tele.Context) error {
+	trace := getTrace(c)
+	trace.note("action=ResetAction")
+	defer trace.begin("logout")()
+
 	return controller.userLogoutHandler.Handle(strconv.FormatInt(c.Chat().ID, 10))
 }
 
 func (controller *TelegramController) WelcomeAnonymousAction(c tele.Context) error {
+	trace := getTrace(c)
+	trace.note("action=WelcomeAnonymousAction")
+
+	endStage := trace.begin("authorizer_api")
 	authUrl, expireAt, err := controller.authorizerClient.GetAuthUrl(
 		strconv.FormatInt(c.Chat().ID, 10),
 		controller.authRedirectUrl,
 	)
+	endStage()
 
 	if err != nil {
 		_, _ = fmt.Fprintf(controller.out, "failed to get Auth url: %v\n", err)
@@ -161,7 +179,7 @@ func (controller *TelegramController) WelcomeAnonymousAction(c tele.Context) err
 	}
 
 	var message *tele.Message
-	message, err = controller.send(c.Recipient(), messageText, tele.Protected, controller.markups.logoutUserReplyMarkup)
+	message, err = controller.send(trace, c.Recipient(), messageText, tele.Protected, controller.markups.logoutUserReplyMarkup)
 
 	if err != nil {
 		return err
@@ -193,6 +211,7 @@ func (controller *TelegramController) WelcomeAuthorizedAction(event *events.User
 	)
 	if err == nil {
 		_, err = controller.send(
+			nil,
 			makeChatId(event.ClientUserId),
 			message,
 			controller.markups.authorizedUserReplyMarkup,
@@ -209,7 +228,7 @@ func (controller *TelegramController) WelcomeAuthorizedAction(event *events.User
 func (controller *TelegramController) LogoutFinishedAction(event *events.UserAuthorizedEvent) error {
 	err, message := controller.composer.ComposeLogoutFinishedMessage()
 	if err == nil {
-		_, err = controller.send(makeChatId(event.ClientUserId), message, controller.markups.logoutUserReplyMarkup)
+		_, err = controller.send(nil, makeChatId(event.ClientUserId), message, controller.markups.logoutUserReplyMarkup)
 
 		if err != nil && !isBlockedByUserErr(err) {
 			_, _ = fmt.Fprintf(controller.out, "LogoutFinishedAction failed to send message: %v; text: %s\n", err, message)
@@ -222,10 +241,18 @@ func (controller *TelegramController) LogoutFinishedAction(event *events.UserAut
 func (controller *TelegramController) DisciplinesListAction(c tele.Context) error {
 	DisciplinesListActionRequestTotal.Inc()
 
+	trace := getTrace(c)
+	trace.note("action=DisciplinesListAction")
+
 	student := getStudent(c)
 
+	endStage := trace.begin("score_api")
 	disciplines, err := controller.scoreClient.GetStudentDisciplines(student.Id)
+	endStage()
+
 	if err == nil {
+		trace.note("disciplines=%d", len(disciplines))
+
 		replyMarkup := &tele.ReplyMarkup{
 			OneTimeKeyboard: true,
 			InlineKeyboard:  make([][]tele.InlineButton, len(disciplines)),
@@ -243,6 +270,7 @@ func (controller *TelegramController) DisciplinesListAction(c tele.Context) erro
 		}
 
 		var message string
+		endStage = trace.begin("compose")
 		err, message = controller.composer.ComposeDisciplinesListMessage(
 			models.DisciplinesListMessageData{
 				StudentMessageData: models.NewStudentMessageData(student),
@@ -250,8 +278,11 @@ func (controller *TelegramController) DisciplinesListAction(c tele.Context) erro
 				SupportInfo:        SupportInfo,
 			},
 		)
+		endStage()
+
 		if err == nil {
-			_, err = controller.send(c.Recipient(), message, replyMarkup)
+			trace.note("text_length=%d", utf8.RuneCountInString(message))
+			_, err = controller.send(trace, c.Recipient(), message, replyMarkup)
 		}
 	}
 
@@ -261,24 +292,36 @@ func (controller *TelegramController) DisciplinesListAction(c tele.Context) erro
 func (controller *TelegramController) DisciplineScoresAction(c tele.Context) error {
 	DisciplineScoresActionRequestTotal.Inc()
 
+	trace := getTrace(c)
+	trace.note("action=DisciplineScoresAction")
+
 	var message string
 	student := getStudent(c)
 	disciplineId, _ := strconv.Atoi(c.Callback().Data)
 
+	endStage := trace.begin("score_api")
 	discipline, err := controller.scoreClient.GetStudentDiscipline(student.Id, disciplineId)
+	endStage()
 
 	if err != nil {
+		// the user receives no answer: only buttons of the message are removed
+		trace.note("reply_markup_removed")
+		endStage = trace.begin("remove_reply_markup")
 		controller.removeReplyMarkup(c.Message())
+		endStage()
 	} else {
+		endStage = trace.begin("compose")
 		err, message = controller.composer.ComposeDisciplineScoresMessage(
 			models.DisciplinesScoresMessageData{
 				StudentMessageData: models.NewStudentMessageData(student),
 				Discipline:         discipline,
 			},
 		)
+		endStage()
 
 		if err == nil {
-			_, err = controller.send(c.Recipient(), message, controller.markups.disciplineScoreReplyMarkup)
+			trace.note("text_length=%d", utf8.RuneCountInString(message))
+			_, err = controller.send(trace, c.Recipient(), message, controller.markups.disciplineScoreReplyMarkup)
 		}
 	}
 
@@ -328,7 +371,7 @@ func (controller *TelegramController) ScoreChangedAction(
 			}
 
 		} else if previousMessageId == "" {
-			message, err = controller.send(tele.ChatID(chatIdInt64), messageText, replyMarkup)
+			message, err = controller.send(nil, tele.ChatID(chatIdInt64), messageText, replyMarkup)
 			controller.debugLogger.Log(
 				"ScoreChangedAction: send new message to %s; err: %v; message: %#v",
 				chatId, err, message,
@@ -361,20 +404,31 @@ func (controller *TelegramController) ScoreChangedAction(
 	return err, ""
 }
 
-func (controller *TelegramController) send(to tele.Recipient, what interface{}, opts ...interface{}) (message *tele.Message, err error) {
+// send sends the message with the rate limit and retries on "Too Many Requests" errors.
+// trace is the trace of the update being handled; nil for messages not related to an update (e.g. notifications).
+func (controller *TelegramController) send(trace *updateTrace, to tele.Recipient, what interface{}, opts ...interface{}) (message *tele.Message, err error) {
 	floodError := &tele.FloodError{}
 
 	for i := 0; i < sendRetryCount; i++ {
-		err = controller.rateLimiter.Wait(context.Background())
+		err = controller.waitRateLimiter(trace)
 		if err != nil {
 			RateLimitErrorCount.Inc()
 			return nil, err
 		}
 
+		endStage := trace.begin("telegram_send")
 		message, err = controller.bot.Send(to, what, opts...)
+		endStage()
+
 		if errors.As(err, floodError) {
 			TooManyRequestsCount.Inc()
+			controller.logThrottledf(
+				"flood", "send: Telegram returned Too Many Requests, retry after %ds (attempt %d of %d)",
+				floodError.RetryAfter, i+1, sendRetryCount,
+			)
+			endStage = trace.begin("flood_wait")
 			time.Sleep(time.Second * time.Duration(floodError.RetryAfter))
+			endStage()
 			continue
 		}
 
@@ -382,6 +436,25 @@ func (controller *TelegramController) send(to tele.Recipient, what interface{}, 
 	}
 
 	return nil, err
+}
+
+// waitRateLimiter waits for the send rate limiter. The limiter is shared by replies to users and score change
+// notifications, so a big batch of notifications delays replies: long waits are reported to make it visible.
+func (controller *TelegramController) waitRateLimiter(trace *updateTrace) error {
+	endStage := trace.begin("rate_limit_wait")
+	sendWaitingCount.Add(1)
+	err := controller.rateLimiter.Wait(context.Background())
+	stillWaiting := sendWaitingCount.Add(-1)
+	waited := endStage()
+
+	if waited >= slowRateLimiterWait {
+		controller.logThrottledf(
+			"rate_limiter", "send: waited %s for the rate limiter, %d more messages are waiting",
+			formatDuration(waited), stillWaiting,
+		)
+	}
+
+	return err
 }
 
 func (controller *TelegramController) handleTelegramError(err error, chatId int64) error {

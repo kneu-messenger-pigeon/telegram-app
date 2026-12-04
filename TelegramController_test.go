@@ -960,7 +960,10 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 
 		outString := out.String()
 		expectedOut := "DisciplineScoresAction failed to send message: telegram: " + errorText + " (400); text: test-message ! 0101\n"
-		assert.Equal(t, expectedOut, outString)
+		assert.True(t, strings.HasPrefix(outString, expectedOut), outString)
+		// the update diagnostic line
+		assert.Contains(t, outString, `update 0 (callback "discipline|199", chat 1238989): student 999, done in `)
+		assert.Contains(t, outString, "; error: telegram: "+errorText+" (400)\n")
 	})
 
 	t.Run("messageNotModifiedError", func(t *testing.T) {
