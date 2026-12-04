@@ -229,10 +229,12 @@ func TestHandleExitError(t *testing.T) {
 }
 
 func TestTelegramOnError(t *testing.T) {
+	// the counters are package-level metrics: check the increment, not the absolute value (go test -count > 1)
 	t.Run("noContext", func(t *testing.T) {
+		onErrorCount := OnErrorCount.Get()
 		TelegramOnError(errors.New("dummy error"), nil)
 
-		assert.Equal(t, uint64(1), OnErrorCount.Get())
+		assert.Equal(t, onErrorCount+1, OnErrorCount.Get())
 	})
 
 	t.Run("Context", func(t *testing.T) {
@@ -245,8 +247,9 @@ func TestTelegramOnError(t *testing.T) {
 			Id: 1,
 		})
 
+		onUpdateErrorCount := OnUpdateErrorCount.Get()
 		TelegramOnError(errors.New("dummy error"), ctx)
 
-		assert.Equal(t, uint64(1), OnUpdateErrorCount.Get())
+		assert.Equal(t, onUpdateErrorCount+1, OnUpdateErrorCount.Get())
 	})
 }
