@@ -493,3 +493,65 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 		assert.Equal(t, 4, strings.Count(trace.summary(), "="), trace.summary())
 	})
 }
+
+func TestDiagnosticsEdgeCases(t *testing.T) {
+	t.Run("suppressed_suffix", func(t *testing.T) {
+		assert.Equal(t, "", suppressedSuffix(0))
+		assert.Equal(t, " (3 similar messages suppressed)", suppressedSuffix(3))
+	})
+
+	t.Run("token_redactor", func(t *testing.T) {
+		assert.Equal(t, "bot/getMe", newTokenRedactor("").Replace("bot/getMe"))
+		assert.Equal(t, "bot<token>/getMe", newTokenRedactor("123:abc").Replace("bot123:abc/getMe"))
+	})
+
+	t.Run("describe_telegram_error", func(t *testing.T) {
+		// long not JSON body is truncated
+		assert.Equal(
+			t, `"`+strings.Repeat("x", 200)+`"`,
+			describeTelegramError([]byte(strings.Repeat("x", 250))),
+		)
+		// JSON without description
+		assert.Equal(t, `"{\"ok\":false}"`, describeTelegramError([]byte(`{"ok":false}`)))
+		assert.Equal(
+			t, `"Bad Request: chat not found"`,
+			describeTelegramError([]byte(`{"ok":false,"description":"Bad Request: chat not found"}`)),
+		)
+	})
+
+	t.Run("describe_request_chat", func(t *testing.T) {
+		newRequest := func(body io.Reader) *http.Request {
+			request, _ := http.NewRequest(http.MethodPost, "https://api.telegram.test/bot1/sendMessage", body)
+			return request
+		}
+
+		assert.Equal(t, " (chat 42)", describeRequestChat(newRequest(strings.NewReader(`{"chat_id":"42"}`))))
+		assert.Equal(t, " (chat 42)", describeRequestChat(newRequest(strings.NewReader(`{"chat_id":42}`))))
+		assert.Equal(t, "", describeRequestChat(newRequest(strings.NewReader(`not json`))))
+		assert.Equal(t, "", describeRequestChat(newRequest(strings.NewReader(`{"text":"x"}`))))
+
+		// streamed body (e.g. multipart upload) can not be read again
+		pipeReader, pipeWriter := io.Pipe()
+		defer pipeWriter.Close()
+		assert.Equal(t, "", describeRequestChat(newRequest(pipeReader)))
+
+		request := newRequest(strings.NewReader(`{"chat_id":"42"}`))
+		request.GetBody = func() (io.ReadCloser, error) {
+			return nil, errors.New("body is not available")
+		}
+		assert.Equal(t, "", describeRequestChat(request))
+	})
+
+	t.Run("redact", func(t *testing.T) {
+		assert.Equal(t, "error 1:x", (&TelegramController{}).redact("error 1:x"))
+		assert.Equal(t, "error 1:x", (&TelegramController{bot: &tele.Bot{}}).redact("error 1:x"))
+		assert.Equal(t, "error <token>", (&TelegramController{bot: &tele.Bot{Token: "1:x"}}).redact("error 1:x"))
+	})
+
+	t.Run("rate_limiter_waiting_gauge", func(t *testing.T) {
+		sendWaitingCount.Add(2)
+		defer sendWaitingCount.Add(-2)
+
+		assert.Equal(t, float64(2), RateLimiterWaitingGauge.Get())
+	})
+}
