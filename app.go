@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	framework "github.com/kneu-messenger-pigeon/client-framework"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 	"io"
 	"log"
 	"os"

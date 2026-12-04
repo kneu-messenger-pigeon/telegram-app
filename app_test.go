@@ -7,7 +7,7 @@ import (
 	framework "github.com/kneu-messenger-pigeon/client-framework"
 	"github.com/kneu-messenger-pigeon/client-framework/models"
 	"github.com/stretchr/testify/assert"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 	"os"
 	"runtime"
 	"strings"
