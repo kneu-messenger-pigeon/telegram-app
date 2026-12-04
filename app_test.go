@@ -11,10 +11,34 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
+
+type syncBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.String()
+}
+
+func (b *syncBuffer) Bytes() []byte {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return bytes.Clone(b.buffer.Bytes())
+}
 
 func TestRunApp(t *testing.T) {
 	setTestEnvVars := func() {
@@ -26,7 +50,8 @@ func TestRunApp(t *testing.T) {
 	t.Run("Run with mock config", func(t *testing.T) {
 		setTestEnvVars()
 
-		var out bytes.Buffer
+		// the app writes to out from many goroutines
+		var out syncBuffer
 
 		running := true
 		go func() {
