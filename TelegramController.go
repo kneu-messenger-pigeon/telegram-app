@@ -32,6 +32,10 @@ const TelegramControllerStartedMessage = "Telegram controller started\n"
 
 const sendRetryCount = 5
 
+// sendRateLimit is the max number of messages per second the bot sends (replies and notifications together):
+// Telegram allows bots about 30 messages per second, see https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this
+const sendRateLimit = 30
+
 const SupportInfo = "Підтримка та ідеї: @KneuJournalSupportBot"
 
 type TelegramController struct {
@@ -71,7 +75,7 @@ func NewTelegramController(serviceContainer *framework.ServiceContainer, bot *te
 		authorizerClient:               serviceContainer.AuthorizerClient,
 		scoreClient:                    serviceContainer.ScoreClient,
 		welcomeAnonymousDelayedDeleter: serviceContainer.WelcomeAnonymousDelayedDeleter,
-		rateLimiter:                    rate.NewLimiter(rate.Every(time.Second), 30),
+		rateLimiter:                    newSendRateLimiter(),
 	}
 }
 
@@ -436,6 +440,12 @@ func (controller *TelegramController) send(trace *updateTrace, to tele.Recipient
 	}
 
 	return nil, err
+}
+
+// newSendRateLimiter limits sending to sendRateLimit messages per second.
+// Burst 1 spreads messages evenly, so no more than sendRateLimit messages are sent within any second.
+func newSendRateLimiter() *rate.Limiter {
+	return rate.NewLimiter(sendRateLimit, 1)
 }
 
 // waitRateLimiter waits for the send rate limiter. The limiter is shared by replies to users and score change

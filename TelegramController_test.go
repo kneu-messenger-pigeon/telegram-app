@@ -105,7 +105,7 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 		authorizerClient:               authorizerMocks.NewClientInterface(t),
 		scoreClient:                    scoreMocks.NewClientInterface(t),
 		welcomeAnonymousDelayedDeleter: mocks.NewDeleterInterface(t),
-		rateLimiter:                    rate.NewLimiter(rate.Every(time.Second), 30),
+		rateLimiter:                    newSendRateLimiter(),
 	}
 	telegramController.Init()
 
@@ -1292,4 +1292,19 @@ func PrintBodyMatcher(req *http.Request, ereq *gock.Request) (bool, error) {
 	fmt.Println(string(bodyBytes))
 
 	return true, nil
+}
+
+func TestNewSendRateLimiter(t *testing.T) {
+	limiter := newSendRateLimiter()
+
+	assert.Equal(t, rate.Limit(30), limiter.Limit())
+	assert.Equal(t, 1, limiter.Burst())
+
+	// 31 messages take one second: no more than 30 messages are sent within any second
+	start := time.Now()
+	var delay time.Duration
+	for i := 0; i < sendRateLimit+1; i++ {
+		delay = limiter.ReserveN(start, 1).DelayFrom(start)
+	}
+	assert.InDelta(t, time.Second, delay, float64(time.Millisecond))
 }
