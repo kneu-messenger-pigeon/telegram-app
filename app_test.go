@@ -72,28 +72,14 @@ func TestRunApp(t *testing.T) {
 	})
 
 	t.Run("Run with wrong env file", func(t *testing.T) {
-		previousWd, err := os.Getwd()
-		assert.NoErrorf(t, err, "Failed to get working dir: %s", err)
-		tmpDir := os.TempDir() + "/telegram-app-run-dir"
-		tmpEnvFilepath := tmpDir + "/.env"
-
-		defer func() {
-			_ = os.Chdir(previousWd)
-			_ = os.Remove(tmpEnvFilepath)
-			_ = os.Remove(tmpDir)
-		}()
-
-		if _, err := os.Stat(tmpDir); errors.Is(err, os.ErrNotExist) {
-			err := os.Mkdir(tmpDir, os.ModePerm)
-			assert.NoErrorf(t, err, "Failed to create tmp dir %s: %s", tmpDir, err)
+		// .env is a directory, so loading it fails; the dir is per test,
+		// as a shared one may be removed by a concurrent run of the package
+		tmpDir := t.TempDir()
+		err := os.Mkdir(tmpDir+"/.env", os.ModePerm)
+		if !assert.NoErrorf(t, err, "Failed to create %s/.env: %s", tmpDir, err) {
+			return
 		}
-		if _, err := os.Stat(tmpEnvFilepath); errors.Is(err, os.ErrNotExist) {
-			err := os.Mkdir(tmpEnvFilepath, os.ModePerm)
-			assert.NoErrorf(t, err, "Failed to create tmp  %s/.env: %s", tmpDir, err)
-		}
-
-		err = os.Chdir(tmpDir)
-		assert.NoErrorf(t, err, "Failed to change working dir: %s", err)
+		t.Chdir(tmpDir)
 
 		var out bytes.Buffer
 		err = runApp(&out)
