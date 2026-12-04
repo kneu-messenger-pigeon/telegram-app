@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	framework "github.com/kneu-messenger-pigeon/client-framework"
 	"github.com/kneu-messenger-pigeon/client-framework/models"
 	"github.com/stretchr/testify/assert"
 	tele "gopkg.in/telebot.v4"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,12 +32,6 @@ func (b *syncBuffer) String() string {
 	return b.buffer.String()
 }
 
-func (b *syncBuffer) Bytes() []byte {
-	b.mutex.Lock()
-	defer b.mutex.Unlock()
-	return bytes.Clone(b.buffer.Bytes())
-}
-
 func TestRunApp(t *testing.T) {
 	setTestEnvVars := func() {
 		loadTestBaseConfigVars()
@@ -53,33 +45,24 @@ func TestRunApp(t *testing.T) {
 		// the app writes to out from many goroutines
 		var out syncBuffer
 
-		running := true
+		runAppDone := make(chan struct{})
 		go func() {
-			maxEndTime := time.Now().Add(time.Second * 5)
-			for running && maxEndTime.After(time.Now()) &&
-				!strings.Contains(out.String(), TelegramControllerStartedMessage) {
-				time.Sleep(time.Millisecond * 200)
+			// the controller reports the start after Executor has subscribed to SIGINT,
+			// so the signal stops the app instead of killing the test binary
+			for !strings.Contains(out.String(), TelegramControllerStartedMessage) {
+				select {
+				case <-runAppDone: // runApp has failed before the start: nothing to stop
+					return
+				case <-time.After(time.Millisecond * 10):
+				}
 			}
-			time.Sleep(time.Millisecond * 300)
 			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
 		}()
 
 		err := runApp(&out)
-		running = false
+		close(runAppDone)
 
-		for i := 0; i < framework.ScoreChangedEventProcessorCount+6; i++ {
-			runtime.Gosched()
-		}
-
-		deadline := time.After(time.Second * 2)
-	waitingLoop:
-		for bytes.Contains(out.Bytes(), []byte("Started consuming")) {
-			select {
-			case <-time.After(time.Millisecond * 100):
-			case <-deadline:
-				break waitingLoop
-			}
-		}
+		// runApp returns after Executor has waited for all of its goroutines, so the output is complete
 		outputString := out.String()
 		fmt.Println(outputString)
 
