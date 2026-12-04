@@ -4,6 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/kneu-messenger-pigeon/authorizer-client"
 	framework "github.com/kneu-messenger-pigeon/client-framework"
 	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
@@ -13,11 +19,6 @@ import (
 	"github.com/kneu-messenger-pigeon/score-client"
 	"golang.org/x/time/rate"
 	tele "gopkg.in/telebot.v3"
-	"io"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
 )
 
 const startCommand = "/start"
