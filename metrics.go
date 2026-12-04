@@ -19,8 +19,8 @@ var (
 	DisciplineScoresActionRequestTotal = metrics.NewCounter(`request_total{type="DisciplineScoresAction"}`)
 
 	// sendWaitingCount is the number of messages waiting for the send rate limiter (shared by replies and notifications)
-	sendWaitingCount atomic.Int64
-	_                = metrics.NewGauge(`rate_limiter_waiting`, func() float64 {
+	sendWaitingCount        atomic.Int64
+	RateLimiterWaitingGauge = metrics.NewGauge(`rate_limiter_waiting`, func() float64 {
 		return float64(sendWaitingCount.Load())
 	})
 )
