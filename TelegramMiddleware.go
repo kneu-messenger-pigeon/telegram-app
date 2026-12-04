@@ -3,7 +3,7 @@ package main
 import (
 	framework "github.com/kneu-messenger-pigeon/client-framework"
 	"github.com/kneu-messenger-pigeon/client-framework/models"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 	"strconv"
 )
 

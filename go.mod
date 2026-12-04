@@ -12,7 +12,7 @@ require (
 	github.com/kneu-messenger-pigeon/score-client v0.1.14
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/time v0.16.0
-	gopkg.in/telebot.v3 v3.3.8
+	gopkg.in/telebot.v4 v4.0.1
 )
 
 require (

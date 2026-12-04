@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 	"regexp"
 	"strconv"
 	"strings"

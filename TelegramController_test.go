@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"golang.org/x/time/rate"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 	"io"
 	"net/http"
 	"runtime"
@@ -688,7 +688,7 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 		err := telegramController.LogoutFinishedAction(event)
 
 		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
+		assert.EqualError(t, err, expectedError.Error())
 		assert.Contains(t, out.String(), errorText)
 		assert.Contains(t, out.String(), testMessageText)
 
